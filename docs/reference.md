@@ -37,4 +37,4 @@ The [README](../README.md) has the introduction and complete examples.
 
 The module documentation (`//!` at the top of [json.ei](../json.ei)) has the details and limits.
 
-Used by: eider-lang (eider-doc), eider-http, eider-rpc, eider-openapi, eider-analyzer, eider-profiler.
+Used by: eider-lang (eider-doc), eider-http, eider-rpc, eider-openapi, eider-lsp, eider-profiler.

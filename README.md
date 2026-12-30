@@ -127,7 +127,7 @@ trailing comma in an array at line 1, column 7 (byte 6)
 The [reference](docs/reference.md) has more, and the comment at the top of [json.ei](json.ei) has every detail and limit.
 
 It is used by eider-lang (eider-doc), [eider-http](https://github.com/eider-lang/eider-http), [eider-rpc](https://github.com/eider-lang/eider-rpc), [eider-openapi](https://github.com/eider-lang/eider-openapi),
-[eider-analyzer](https://github.com/eider-lang/eider-analyzer) and [eider-profiler](https://github.com/eider-lang/eider-profiler).
+[eider-lsp](https://github.com/eider-lang/eider-lsp) and [eider-profiler](https://github.com/eider-lang/eider-profiler).
 
 ## Limits
 
