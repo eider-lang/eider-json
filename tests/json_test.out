@@ -94,3 +94,8 @@ true
 {"a":[null,true,-9223372036854775808,6.02e23,"ctl:\u0001\b\f\u001f é \"q\" \\ /","x���y"],"empty":[],"obj":{}}
 true
 "line\nbreak"
+-- long runs
+round trips 490/490
+true
+true
+[{"abc":1},{"axc":2},{"abc":3},{"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk":4},{"":5}]
