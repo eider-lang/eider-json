@@ -65,7 +65,7 @@ pub type Doc = { nodes: List[Node], extra: List[u32], strs: List[List[u8]], root
 
 pub type Error = { msg: List[u8], offset: u64, line: u32, col: u32 }
 
-type P = { src: List[u8], i: usize, depth: u32, doc: Doc, err: List[u8], lim: Limits }
+type P = { src: List[u8], i: usize, depth: u32, doc: Doc, err: List[u8], lim: Limits, keys: List[List[u8]] }
 
 /// What `parse_with` accepts: at most `max_bytes` of input, containers nested `max_depth`
 /// deep, strings of `max_string` bytes (decoded), `max_items` elements or members per array
@@ -220,7 +220,24 @@ pub fn get(d: Doc, id: u32, key: List[u8]) -> Option[u32] {
 }
 
 /// `get` with a literal key.
-pub fn field(d: Doc, id: u32, key: str) -> Option[u32] { get(d, id, sys.lit(key)) }
+pub fn field(d: Doc, id: u32, key: str) -> Option[u32] {
+    if kind(d, id) != OBJECT { return None }
+    let n = d.nodes[id as usize]
+    let len = key.len()
+    for i in 0..n.b {
+        let k = d.nodes[d.extra[(n.a + 2 * i) as usize] as usize].a as usize
+        if d.strs[k].len() == len && is_key(d.strs[k], key, len) { return Some(d.extra[(n.a + 2 * i + 1) as usize]) }
+    }
+    None
+}
+
+/// Whether the len bytes of `s` are those of `key` (without the list that `key.bytes()` would make).
+fn is_key(s: List[u8], key: str, len: usize) -> bool {
+    for i in 0..len {
+        if s[i] != key.byte(i) { return false }
+    }
+    true
+}
 
 /// Follow a path of object keys from `id`.
 pub fn path(d: Doc, id: u32, keys: List[List[u8]]) -> Option[u32] {
@@ -247,7 +264,7 @@ pub fn parse_with(src: List[u8], lim: Limits) -> Result[Doc, Error] {
         bytes.append(inout m, sys.lit(" bytes"))
         return Err(Error(m, 0, 1, 1))
     }
-    let mut p = P(src, 0, 0, new_doc(), List.new(), lim)
+    let mut p = P(src, 0, 0, new_doc(), List.new(), lim, List.new())
     // a UTF-8 byte order mark is not JSON (RFC 8259 8.1: MUST NOT add one; we may reject it)
     ws(inout p)
     let root = match value(inout p) {
@@ -397,7 +414,7 @@ fn obj(inout p: P) -> Option[u32] {
         ws(inout p)
         if p.i >= p.src.len() { return fail(inout p, "unexpected end of input in an object (expected a key)") }
         if peek(p) != 34 { return fail(inout p, "expected a string key in an object") }
-        let k = str_lit(inout p)?
+        let k = key_lit(inout p)?
         if !p.lim.duplicates {
             if seen.contains(k) { return fail(inout p, "a key repeated in an object") }
             seen.insert(k.copy(), true)
@@ -431,6 +448,31 @@ fn obj(inout p: P) -> Option[u32] {
     p.depth -= 1
     Some(pairs(inout p.doc, keys, vals))
 }
+
+/// An object's key. The objects of one document mostly have the same few keys, so a key that was seen lately is that one's
+/// list again, not a new one.
+fn key_lit(inout p: P) -> Option[List[u8]] {
+    let from = p.i + 1
+    let to = plain_run(p.src, from)
+    let n = to - from
+    if n == 0 || n > 32 || n as u64 > p.lim.max_string || to >= p.src.len() || p.src[to] != 34 { return str_lit(inout p) }
+    if p.keys.len() == 0 { p.keys = List.filled(List.new(), KEYS) }
+    let h = (n * 7 + p.src[from] as usize * 31 + p.src[to - 1] as usize * 5) % KEYS
+    let mut same = p.keys[h].len() == n
+    if same {
+        for i in 0..n {
+            if p.keys[h][i] != p.src[from + i] {
+                same = false
+                break
+            }
+        }
+    }
+    if !same { p.keys[h] = p.src.slice(from, to) }
+    p.i = to + 1
+    Some(p.keys[h])
+}
+
+const KEYS: usize = 64
 
 fn pairs(inout d: Doc, keys: List[u32], vals: List[u32]) -> u32 {
     let start = d.extra.len() as u32
@@ -513,10 +555,29 @@ pub fn utf8_len(s: List[u8], i: usize) -> usize {
     n
 }
 
+/// The end of the run of bytes from i on that stand for themselves in a JSON string: ASCII without control
+/// characters, `"` and `\`.
+const RUN: u32 = 16
+
+fn plain_run(s: List[u8], i: usize) -> usize {
+    let mut j = i.copy()
+    while j < s.len() {
+        let b = s[j]
+        if b < 32 || b == 34 || b == 92 || b >= 128 { break }
+        j += 1
+    }
+    j
+}
+
 /// A string literal at the cursor (the opening quote); returns its decoded contents.
 fn str_lit(inout p: P) -> Option[List[u8]] {
     p.i += 1
-    let mut out: List[u8] = List.new()
+    // most strings are one run of plain bytes: those are one copy of the right size
+    let first = plain_run(p.src, p.i)
+    let mut out = p.src.slice(p.i, first)
+    p.i = first
+    // plain bytes since the last other one: a run is pushed at first, and copied whole once it is long
+    let mut plain: u32 = 0
     while true {
         if p.i >= p.src.len() {
             p.err = sys.lit("unterminated string")
@@ -532,6 +593,7 @@ fn str_lit(inout p: P) -> Option[List[u8]] {
             return None
         }
         if c == 92 {
+            plain = 0
             p.i += 1
             if p.i >= p.src.len() {
                 p.err = sys.lit("unterminated string")
@@ -589,9 +651,18 @@ fn str_lit(inout p: P) -> Option[List[u8]] {
                 return None
             }
         } else if c < 128 {
+            plain += 1
+            if plain == RUN {
+                let run = plain_run(p.src, p.i)
+                out.extend(p.src.slice(p.i, run))
+                p.i = run
+                plain = 0
+                continue
+            }
             out.push(c)
             p.i += 1
         } else {
+            plain = 0
             let n = utf8_len(p.src, p.i)
             if n == 0 {
                 p.err = sys.lit("invalid UTF-8 in a string")
@@ -642,7 +713,7 @@ fn num(inout p: P) -> Option[u32] {
 /// The whole text is a JSON number.
 fn valid_number(text: List[u8]) -> bool {
     if text.len() == 0 { return false }
-    let mut p = P(text, 0, 0, new_doc(), List.new(), lenient())
+    let mut p = P(text, 0, 0, new_doc(), List.new(), lenient(), List.new())
     match num(inout p) {
         Some(_) => p.i == text.len()
         None => false
@@ -688,16 +759,27 @@ fn hex_digit(n: u32) -> u8 {
 pub fn quote_into(inout out: List[u8], s: List[u8]) {
     out.push(34)
     let mut i: usize = 0
+    let mut plain: u32 = 0
     while i < s.len() {
         let c = s[i]
         if c == 34 || c == 92 {
+            plain = 0
             out.push(92)
             out.push(c)
             i += 1
         } else if c >= 32 && c < 128 {
-            out.push(c)
-            i += 1
+            plain += 1
+            if plain == RUN {
+                let run = plain_run(s, i)
+                out.extend(s.slice(i, run))
+                i = run
+                plain = 0
+            } else {
+                out.push(c)
+                i += 1
+            }
         } else if c < 32 {
+            plain = 0
             out.push(92)
             if c == 8 {
                 out.push(98)
@@ -718,6 +800,7 @@ pub fn quote_into(inout out: List[u8], s: List[u8]) {
             }
             i += 1
         } else {
+            plain = 0
             let n = utf8_len(s, i)
             if n == 0 {
                 put_utf8(inout out, 65533)
