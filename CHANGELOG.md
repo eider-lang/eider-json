@@ -3,6 +3,12 @@
 eider-json's versions (semver). Before 1.0 the MAJOR.MINOR is the Eider toolchain's it goes
 with (`eider` in eider.toml), the PATCH its own.
 
+## 0.12.1
+
+- **Faster parsing and writing** (#3): long runs of plain text are copied in one step, `field` compares its key without
+  making a list, and a key seen lately is stored once per document. On an 885 KB document with 60-character lines, parsing
+  went from 3.6 ms to 2.2 ms and writing from 2.2 ms to 1.0 ms (Eider 0.11.5, Linux x64). No change to the API.
+
 ## 0.12.0
 
 For Eider 0.12: the version and the `eider` series move to 0.12 with the toolchain; no source changes.
