@@ -45,70 +45,70 @@ import std.serialization
 import std.strings
 import std.time
 
-pub const NULL: u32 = 1
-pub const BOOL: u32 = 2
-pub const NUMBER: u32 = 3
-pub const STRING: u32 = 4
-pub const ARRAY: u32 = 5
-pub const OBJECT: u32 = 6
+const NULL: u32 = 1
+const BOOL: u32 = 2
+const NUMBER: u32 = 3
+const STRING: u32 = 4
+const ARRAY: u32 = 5
+const OBJECT: u32 = 6
 
 /// Containers deeper than this are an error (the parser is recursive).
-pub const MAX_DEPTH: u32 = 512
+const MAX_DEPTH: u32 = 512
 
 /// `kind` is one of the constants above. BOOL: `a` is 0 or 1. NUMBER: `a` indexes `strs`
 /// (the exact text), `b` is 1 when `n` holds its value (an integer literal in i64's range).
 /// STRING: `a` indexes `strs`. ARRAY: `a` is the start in `extra`, `b` the element count.
 /// OBJECT: `a` is the start in `extra`, `b` the member count (2 * b ids: key, value).
-pub type Node = { kind: u32, a: u32, b: u32, n: i64 }
+type Node = { kind: u32, a: u32, b: u32, n: i64 }
 
-pub type Doc = { nodes: List[Node], extra: List[u32], strs: List[List[u8]], root: u32 }
+type Doc = { nodes: List[Node], extra: List[u32], strs: List[List[u8]], root: u32 }
 
-pub type Error = { msg: List[u8], offset: u64, line: u32, col: u32 }
+type Error = { msg: List[u8], offset: u64, line: u32, col: u32 }
 
-type P = { src: List[u8], i: usize, depth: u32, doc: Doc, err: List[u8], lim: Limits, keys: List[List[u8]] }
+private type P = { src: List[u8], i: usize, depth: u32, doc: Doc, err: List[u8], lim: Limits, keys: List[List[u8]] }
 
 /// What `parse_with` accepts: at most `max_bytes` of input, containers nested `max_depth`
 /// deep, strings of `max_string` bytes (decoded), `max_items` elements or members per array
 /// or object; `duplicates`: whether an object may repeat a key (RFC 8259 leaves it open;
 /// a repeated key is how two parsers come to disagree about one document).
-pub type Limits = { max_bytes: u64, max_depth: u32, max_string: u64, max_items: u64, duplicates: bool }
+type Limits = { max_bytes: u64, max_depth: u32, max_string: u64, max_items: u64, duplicates: bool }
 
 /// The defaults for untrusted input (`from_json`): 8 MiB, depth 64, strings of 1 MiB,
 /// 100,000 items per container, no repeated keys.
-pub fn limits() -> Limits { Limits(8388608, 64, 1048576, 100000, false) }
+fn limits() -> Limits { Limits(8388608, 64, 1048576, 100000, false) }
 
 /// What `parse` has always accepted: any size, depth MAX_DEPTH, repeated keys (the last wins
 /// for `get`).
-pub fn lenient() -> Limits { Limits(18446744073709551615, MAX_DEPTH, 18446744073709551615, 18446744073709551615, true) }
+fn lenient() -> Limits { Limits(18446744073709551615, MAX_DEPTH, 18446744073709551615, 18446744073709551615, true) }
 
 // ---- building
 
-pub fn new_doc() -> Doc { Doc(List.new(), List.new(), List.new(), 0) }
+fn new_doc() -> Doc { Doc(List.new(), List.new(), List.new(), 0) }
 
-fn add(inout d: Doc, k: u32, a: u32, b: u32, n: i64) -> u32 {
+private fn add(inout d: Doc, k: u32, a: u32, b: u32, n: i64) -> u32 {
     d.nodes.push(Node(k, a, b, n))
     (d.nodes.len() - 1) as u32
 }
 
-fn add_str(inout d: Doc, s: List[u8]) -> u32 {
+private fn add_str(inout d: Doc, s: List[u8]) -> u32 {
     d.strs.push(s)
     (d.strs.len() - 1) as u32
 }
 
-pub fn new_null(inout d: Doc) -> u32 { add(inout d, NULL, 0, 0, 0) }
+fn new_null(inout d: Doc) -> u32 { add(inout d, NULL, 0, 0, 0) }
 
-pub fn new_bool(inout d: Doc, v: bool) -> u32 {
+fn new_bool(inout d: Doc, v: bool) -> u32 {
     let a: u32 = if v { 1 } else { 0 }
     add(inout d, BOOL, a, 0, 0)
 }
 
-pub fn new_int(inout d: Doc, v: i64) -> u32 {
+fn new_int(inout d: Doc, v: i64) -> u32 {
     let t = add_str(inout d, bytes.from_i64(v))
     add(inout d, NUMBER, t, 1, v)
 }
 
 /// A number from its text, which must be a valid JSON number (it is written as is).
-pub fn new_number(inout d: Doc, text: List[u8]) -> Option[u32] {
+fn new_number(inout d: Doc, text: List[u8]) -> Option[u32] {
     if !valid_number(text) { return None }
     let v = int_value(text)
     let t = add_str(inout d, text)
@@ -118,19 +118,19 @@ pub fn new_number(inout d: Doc, text: List[u8]) -> Option[u32] {
     }
 }
 
-pub fn new_string(inout d: Doc, s: List[u8]) -> u32 {
+fn new_string(inout d: Doc, s: List[u8]) -> u32 {
     let t = add_str(inout d, s)
     add(inout d, STRING, t, 0, 0)
 }
 
-pub fn new_array(inout d: Doc, items: List[u32]) -> u32 {
+fn new_array(inout d: Doc, items: List[u32]) -> u32 {
     let start = d.extra.len() as u32
     for x in items { d.extra.push(x) }
     add(inout d, ARRAY, start, items.len() as u32, 0)
 }
 
 /// An object from its keys and values (same length; the shorter one decides).
-pub fn new_object(inout d: Doc, keys: List[List[u8]], vals: List[u32]) -> u32 {
+fn new_object(inout d: Doc, keys: List[List[u8]], vals: List[u32]) -> u32 {
     let mut ids: List[u32] = List.new()
     let n = if keys.len() < vals.len() { keys.len() } else { vals.len() }
     for i in 0..n { ids.push(new_string(inout d, keys[i])) }
@@ -144,21 +144,21 @@ pub fn new_object(inout d: Doc, keys: List[List[u8]], vals: List[u32]) -> u32 {
 
 // ---- reading
 
-pub fn kind(d: Doc, id: u32) -> u32 {
+fn kind(d: Doc, id: u32) -> u32 {
     if (id as usize) >= d.nodes.len() { return 0 }
     d.nodes[id as usize].kind
 }
 
-pub fn is_null(d: Doc, id: u32) -> bool { kind(d, id) == NULL }
+fn is_null(d: Doc, id: u32) -> bool { kind(d, id) == NULL }
 
 /// The value of a BOOL node.
-pub fn as_bool(d: Doc, id: u32) -> Option[bool] {
+fn as_bool(d: Doc, id: u32) -> Option[bool] {
     if kind(d, id) != BOOL { return None }
     Some(d.nodes[id as usize].a == 1)
 }
 
 /// The value of a NUMBER node written as an integer in i64's range.
-pub fn as_int(d: Doc, id: u32) -> Option[i64] {
+fn as_int(d: Doc, id: u32) -> Option[i64] {
     if kind(d, id) != NUMBER { return None }
     let n = d.nodes[id as usize]
     if n.b != 1 { return None }
@@ -166,26 +166,26 @@ pub fn as_int(d: Doc, id: u32) -> Option[i64] {
 }
 
 /// The exact text of a NUMBER node.
-pub fn num_text(d: Doc, id: u32) -> Option[List[u8]] {
+fn num_text(d: Doc, id: u32) -> Option[List[u8]] {
     if kind(d, id) != NUMBER { return None }
     Some(d.strs[d.nodes[id as usize].a as usize])
 }
 
 /// The contents (UTF-8, escapes decoded) of a STRING node.
-pub fn as_str(d: Doc, id: u32) -> Option[List[u8]] {
+fn as_str(d: Doc, id: u32) -> Option[List[u8]] {
     if kind(d, id) != STRING { return None }
     Some(d.strs[d.nodes[id as usize].a as usize])
 }
 
 /// Elements of an ARRAY, members of an OBJECT; 0 for anything else.
-pub fn len(d: Doc, id: u32) -> u32 {
+fn len(d: Doc, id: u32) -> u32 {
     let k = kind(d, id)
     if k == ARRAY || k == OBJECT { return d.nodes[id as usize].b }
     0
 }
 
 /// Element i of an ARRAY.
-pub fn at(d: Doc, id: u32, i: u32) -> Option[u32] {
+fn at(d: Doc, id: u32, i: u32) -> Option[u32] {
     if kind(d, id) != ARRAY { return None }
     let n = d.nodes[id as usize]
     if i >= n.b { return None }
@@ -193,7 +193,7 @@ pub fn at(d: Doc, id: u32, i: u32) -> Option[u32] {
 }
 
 /// The key (a STRING node) of member i of an OBJECT.
-pub fn key_at(d: Doc, id: u32, i: u32) -> Option[u32] {
+fn key_at(d: Doc, id: u32, i: u32) -> Option[u32] {
     if kind(d, id) != OBJECT { return None }
     let n = d.nodes[id as usize]
     if i >= n.b { return None }
@@ -201,7 +201,7 @@ pub fn key_at(d: Doc, id: u32, i: u32) -> Option[u32] {
 }
 
 /// The value of member i of an OBJECT.
-pub fn val_at(d: Doc, id: u32, i: u32) -> Option[u32] {
+fn val_at(d: Doc, id: u32, i: u32) -> Option[u32] {
     if kind(d, id) != OBJECT { return None }
     let n = d.nodes[id as usize]
     if i >= n.b { return None }
@@ -209,7 +209,7 @@ pub fn val_at(d: Doc, id: u32, i: u32) -> Option[u32] {
 }
 
 /// The value of the first member named `key` of an OBJECT.
-pub fn get(d: Doc, id: u32, key: List[u8]) -> Option[u32] {
+fn get(d: Doc, id: u32, key: List[u8]) -> Option[u32] {
     if kind(d, id) != OBJECT { return None }
     let n = d.nodes[id as usize]
     for i in 0..n.b {
@@ -220,7 +220,7 @@ pub fn get(d: Doc, id: u32, key: List[u8]) -> Option[u32] {
 }
 
 /// `get` with a literal key, compared in place: turning it into a list would allocate on every lookup.
-pub fn field(d: Doc, id: u32, key: str) -> Option[u32] {
+fn field(d: Doc, id: u32, key: str) -> Option[u32] {
     if kind(d, id) != OBJECT { return None }
     let n = d.nodes[id as usize]
     for i in 0..n.b {
@@ -230,7 +230,7 @@ pub fn field(d: Doc, id: u32, key: str) -> Option[u32] {
     None
 }
 
-fn is_text(a: List[u8], b: str) -> bool {
+private fn is_text(a: List[u8], b: str) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
         if a[i] != b.byte(i) { return false }
@@ -239,7 +239,7 @@ fn is_text(a: List[u8], b: str) -> bool {
 }
 
 /// Follow a path of object keys from `id`.
-pub fn path(d: Doc, id: u32, keys: List[List[u8]]) -> Option[u32] {
+fn path(d: Doc, id: u32, keys: List[List[u8]]) -> Option[u32] {
     let mut cur = id.copy()
     for k in keys {
         match get(d, cur, k) {
@@ -253,10 +253,10 @@ pub fn path(d: Doc, id: u32, keys: List[List[u8]]) -> Option[u32] {
 // ---- parsing
 
 /// Parse one JSON text.
-pub fn parse(src: List[u8]) -> Result[Doc, Error] { parse_with(src, lenient()) }
+fn parse(src: List[u8]) -> Result[Doc, Error] { parse_with(src, lenient()) }
 
 /// Parse one JSON text within `lim`.
-pub fn parse_with(src: List[u8], lim: Limits) -> Result[Doc, Error] {
+fn parse_with(src: List[u8], lim: Limits) -> Result[Doc, Error] {
     if src.len() as u64 > lim.max_bytes {
         let mut m = sys.lit("the input is larger than ")
         bytes.append(inout m, bytes.from_u64(lim.max_bytes))
@@ -278,7 +278,7 @@ pub fn parse_with(src: List[u8], lim: Limits) -> Result[Doc, Error] {
 }
 
 /// The position of byte `at` in `src`.
-fn error_at(src: List[u8], at: usize, msg: List[u8]) -> Error {
+private fn error_at(src: List[u8], at: usize, msg: List[u8]) -> Error {
     let mut line: u32 = 1
     let mut col: u32 = 1
     let mut i: usize = 0
@@ -296,7 +296,7 @@ fn error_at(src: List[u8], at: usize, msg: List[u8]) -> Error {
 }
 
 /// "msg at line L, column C (byte N)"
-pub fn error_text(e: Error) -> List[u8] {
+fn error_text(e: Error) -> List[u8] {
     let mut m = e.msg.copy()
     bytes.append(inout m, sys.lit(" at line "))
     bytes.append(inout m, bytes.from_u64(e.line as u64))
@@ -308,17 +308,17 @@ pub fn error_text(e: Error) -> List[u8] {
     m
 }
 
-fn peek(p: P) -> u8 {
+private fn peek(p: P) -> u8 {
     if p.i < p.src.len() { return p.src[p.i] }
     0
 }
 
-fn fail(inout p: P, m: str) -> Option[u32] {
+private fn fail(inout p: P, m: str) -> Option[u32] {
     p.err = sys.lit(m)
     None
 }
 
-fn ws(inout p: P) {
+private fn ws(inout p: P) {
     while p.i < p.src.len() {
         let c = p.src[p.i]
         if c == 32 || c == 9 || c == 10 || c == 13 {
@@ -329,7 +329,7 @@ fn ws(inout p: P) {
     }
 }
 
-fn value(inout p: P) -> Option[u32] {
+private fn value(inout p: P) -> Option[u32] {
     if p.i >= p.src.len() { return fail(inout p, "unexpected end of input, expected a value") }
     let c = p.src[p.i]
     if c == 123 { return obj(inout p) }
@@ -347,7 +347,7 @@ fn value(inout p: P) -> Option[u32] {
     fail(inout p, "unexpected character, expected a value")
 }
 
-fn word(inout p: P, w: str, k: u32, a: u32) -> Option[u32] {
+private fn word(inout p: P, w: str, k: u32, a: u32) -> Option[u32] {
     let t = sys.lit(w)
     for x in t {
         if peek(p) != x {
@@ -358,12 +358,12 @@ fn word(inout p: P, w: str, k: u32, a: u32) -> Option[u32] {
     Some(add(inout p.doc, k, a, 0, 0))
 }
 
-fn enter(inout p: P) -> bool {
+private fn enter(inout p: P) -> bool {
     p.depth += 1
     p.depth <= p.lim.max_depth
 }
 
-fn arr(inout p: P) -> Option[u32] {
+private fn arr(inout p: P) -> Option[u32] {
     if !enter(inout p) { return fail(inout p, "nested too deeply") }
     p.i += 1
     let mut items: List[u32] = List.new()
@@ -397,7 +397,7 @@ fn arr(inout p: P) -> Option[u32] {
     Some(new_array(inout p.doc, items))
 }
 
-fn obj(inout p: P) -> Option[u32] {
+private fn obj(inout p: P) -> Option[u32] {
     if !enter(inout p) { return fail(inout p, "nested too deeply") }
     p.i += 1
     let mut keys: List[u32] = List.new()
@@ -448,11 +448,11 @@ fn obj(inout p: P) -> Option[u32] {
     Some(pairs(inout p.doc, keys, vals))
 }
 
-const KEYS: usize = 64
+private const KEYS: usize = 64
 
 /// An object's key. The objects of one document mostly have the same few keys, so a key that was seen lately is that
 /// one's list again, not a new one.
-fn key_lit(inout p: P) -> Option[List[u8]] {
+private fn key_lit(inout p: P) -> Option[List[u8]] {
     let from = p.i + 1
     let to = plain_end(p.src, from)
     let n = to - from
@@ -473,7 +473,7 @@ fn key_lit(inout p: P) -> Option[List[u8]] {
     Some(p.keys[h])
 }
 
-fn pairs(inout d: Doc, keys: List[u32], vals: List[u32]) -> u32 {
+private fn pairs(inout d: Doc, keys: List[u32], vals: List[u32]) -> u32 {
     let start = d.extra.len() as u32
     for i in 0..keys.len() {
         d.extra.push(keys[i])
@@ -482,7 +482,7 @@ fn pairs(inout d: Doc, keys: List[u32], vals: List[u32]) -> u32 {
     add(inout d, OBJECT, start, keys.len() as u32, 0)
 }
 
-fn hexval(c: u8) -> i32 {
+private fn hexval(c: u8) -> i32 {
     if c >= 48 && c <= 57 { return (c - 48) as i32 }
     if c >= 97 && c <= 102 { return (c - 87) as i32 }
     if c >= 65 && c <= 70 { return (c - 55) as i32 }
@@ -490,7 +490,7 @@ fn hexval(c: u8) -> i32 {
 }
 
 /// Four hex digits at the cursor (after `\u`); -1 if they aren't.
-fn hex4(inout p: P) -> i32 {
+private fn hex4(inout p: P) -> i32 {
     let mut v: i32 = 0
     for k in 0..4 {
         if p.i >= p.src.len() { return -1 }
@@ -503,7 +503,7 @@ fn hex4(inout p: P) -> i32 {
 }
 
 /// Append scalar `c` as UTF-8.
-pub fn put_utf8(inout out: List[u8], c: u32) {
+fn put_utf8(inout out: List[u8], c: u32) {
     if c < 128 {
         out.push(c as u8)
     } else if c < 2048 {
@@ -523,7 +523,7 @@ pub fn put_utf8(inout out: List[u8], c: u32) {
 
 /// The length of the valid UTF-8 sequence at s[i] (1 to 4), or 0 if it isn't one (overlong
 /// forms, surrogates and values above U+10FFFF are invalid).
-pub fn utf8_len(s: List[u8], i: usize) -> usize {
+fn utf8_len(s: List[u8], i: usize) -> usize {
     let b = s[i]
     if b < 128 { return 1 }
     let mut n: usize = 0
@@ -555,7 +555,7 @@ pub fn utf8_len(s: List[u8], i: usize) -> usize {
 }
 
 /// The end of the run of bytes from `from` that a JSON string holds as they are: printable ASCII but `"` and `\`.
-fn plain_end(s: List[u8], from: usize) -> usize {
+private fn plain_end(s: List[u8], from: usize) -> usize {
     let mut j = from
     while j < s.len() {
         let c = s[j]
@@ -567,7 +567,7 @@ fn plain_end(s: List[u8], from: usize) -> usize {
 
 /// Appends s[from..to]. A long run is copied in one call; a short one byte by byte, which costs less than the
 /// intermediate list.
-fn append_run(inout out: List[u8], s: List[u8], from: usize, to: usize) {
+private fn append_run(inout out: List[u8], s: List[u8], from: usize, to: usize) {
     if to - from >= 24 {
         out.extend(s.slice(from, to))
     } else {
@@ -576,7 +576,7 @@ fn append_run(inout out: List[u8], s: List[u8], from: usize, to: usize) {
 }
 
 /// A string literal at the cursor (the opening quote); returns its decoded contents.
-fn str_lit(inout p: P) -> Option[List[u8]] {
+private fn str_lit(inout p: P) -> Option[List[u8]] {
     p.i += 1
     let start = p.i
     let first = plain_end(p.src, start)
@@ -676,7 +676,7 @@ fn str_lit(inout p: P) -> Option[List[u8]] {
 }
 
 /// A number at the cursor: -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?
-fn num(inout p: P) -> Option[u32] {
+private fn num(inout p: P) -> Option[u32] {
     let start = p.i.copy()
     if peek(p) == 45 { p.i += 1 }
     if !bytes.is_digit(peek(p)) { return fail(inout p, "expected a digit") }
@@ -707,7 +707,7 @@ fn num(inout p: P) -> Option[u32] {
 }
 
 /// The whole text is a JSON number.
-fn valid_number(text: List[u8]) -> bool {
+private fn valid_number(text: List[u8]) -> bool {
     if text.len() == 0 { return false }
     let mut p = P(text, 0, 0, new_doc(), List.new(), lenient(), List.new())
     match num(inout p) {
@@ -717,7 +717,7 @@ fn valid_number(text: List[u8]) -> bool {
 }
 
 /// The value of an integer literal (digits with an optional `-`) in i64's range.
-fn int_value(t: List[u8]) -> Option[i64] {
+private fn int_value(t: List[u8]) -> Option[i64] {
     let mut i: usize = 0
     let mut neg = false
     if t.len() > 0 && t[0] == 45 {
@@ -745,14 +745,14 @@ fn int_value(t: List[u8]) -> Option[i64] {
 
 // ---- writing
 
-fn hex_digit(n: u32) -> u8 {
+private fn hex_digit(n: u32) -> u8 {
     if n < 10 { return (48 + n) as u8 }
     (87 + n) as u8
 }
 
 /// `s` as a JSON string literal appended to `out`: `"` and `\` escaped, control characters as
 /// \b \f \n \r \t or \u00XX, everything else as UTF-8 (invalid UTF-8 becomes U+FFFD).
-pub fn quote_into(inout out: List[u8], s: List[u8]) {
+fn quote_into(inout out: List[u8], s: List[u8]) {
     out.push(34)
     let mut i: usize = 0
     while i < s.len() {
@@ -799,20 +799,20 @@ pub fn quote_into(inout out: List[u8], s: List[u8]) {
     out.push(34)
 }
 
-pub fn quote(s: List[u8]) -> List[u8] {
+fn quote(s: List[u8]) -> List[u8] {
     let mut out: List[u8] = List.new()
     quote_into(inout out, s)
     out
 }
 
 /// Node `id` as compact JSON text.
-pub fn write(d: Doc, id: u32) -> List[u8] {
+fn write(d: Doc, id: u32) -> List[u8] {
     let mut out: List[u8] = List.new()
     write_into(inout out, d, id)
     out
 }
 
-pub fn write_into(inout out: List[u8], d: Doc, id: u32) {
+fn write_into(inout out: List[u8], d: Doc, id: u32) {
     let k = kind(d, id)
     if k == NULL || k == 0 {
         bytes.append(inout out, sys.lit("null"))
@@ -847,9 +847,9 @@ pub fn write_into(inout out: List[u8], d: Doc, id: u32) {
 
 /// JSON text being written: `open` holds, per open array or object, whether it has a value
 /// yet; `keyed` that a member's key was just written.
-pub type Writer = { out: List[u8], open: List[bool], keyed: bool }
+type Writer = { out: List[u8], open: List[bool], keyed: bool }
 
-pub fn writer() -> Writer { Writer(List.new(), List.new(), false) }
+fn writer() -> Writer { Writer(List.new(), List.new(), false) }
 
 impl Writer {
     /// Before a value: the comma that separates it from the one before.
@@ -929,9 +929,9 @@ impl Writer {
 /// starts with it (`{"kind": "Circle", "r": 2}`). `frames` has what each open record or variant
 /// needs closed: 0 an object, 1 a merged record (nothing), 2 a variant tagged inside, 3 a
 /// variant under its name (two objects).
-pub type Serializer = { w: Writer, merge: bool, frames: List[u8] }
+type Serializer = { w: Writer, merge: bool, frames: List[u8] }
 
-pub fn serializer() -> Serializer { Serializer(writer(), false, List.new()) }
+fn serializer() -> Serializer { Serializer(writer(), false, List.new()) }
 
 impl serialization.Serializer for Serializer {
     fn format(self) -> str { "json" }
@@ -1037,13 +1037,13 @@ impl serialization.Serializer for Serializer {
 
 /// A cursor on node `node` of a parsed document, for `serialization.Deserialize`: the format named
 /// "json". `path` is the path to the node (`items[3].qty`).
-pub type Deserializer = { doc: Doc, node: u32, path: List[u8] }
+type Deserializer = { doc: Doc, node: u32, path: List[u8] }
 
 /// A reader of node `node` of a parsed document (path empty): to read part of a document that
 /// was parsed already, `T.deserialize(json.deserializer(doc, id))`.
-pub fn deserializer(doc: Doc, node: u32) -> Deserializer { Deserializer(doc, node, List.new()) }
+fn deserializer(doc: Doc, node: u32) -> Deserializer { Deserializer(doc, node, List.new()) }
 
-fn is_float_text(t: List[u8]) -> bool {
+private fn is_float_text(t: List[u8]) -> bool {
     for b in t {
         if b == 46 || b == 101 || b == 69 { return true }
     }
@@ -1147,7 +1147,7 @@ impl serialization.Deserializer for Deserializer {
 }
 
 /// The key of member `i` of the object `obj`.
-fn key_text(d: Doc, obj: u32, i: u32) -> List[u8] {
+private fn key_text(d: Doc, obj: u32, i: u32) -> List[u8] {
     match key_at(d, obj, i) {
         Some(k) => match as_str(d, k) {
             Some(s) => s
@@ -1158,14 +1158,14 @@ fn key_text(d: Doc, obj: u32, i: u32) -> List[u8] {
 }
 
 /// `x` as compact JSON text.
-pub fn to_bytes[T: serialization.Serialize](x: T) -> Result[List[u8], serialization.Error] {
+fn to_bytes[T: serialization.Serialize](x: T) -> Result[List[u8], serialization.Error] {
     let mut s = serializer()
     x.serialize(inout s)?
     Ok(s.w.out)
 }
 
 /// `x` as compact JSON text, as a `String`.
-pub fn to_string[T: serialization.Serialize](x: T) -> Result[String, serialization.Error] {
+fn to_string[T: serialization.Serialize](x: T) -> Result[String, serialization.Error] {
     let b = to_bytes(x)?
     match String.from_bytes(b) {
         Ok(s) => Ok(s)
@@ -1175,12 +1175,12 @@ pub fn to_string[T: serialization.Serialize](x: T) -> Result[String, serializati
 
 /// The value of type T in the JSON text `src`, parsed within `limits()` (repeated keys are
 /// errors).
-pub fn from_bytes[T: serialization.Deserialize](src: List[u8]) -> Result[T, serialization.Error] { from_bytes_with(src, limits()) }
+fn from_bytes[T: serialization.Deserialize](src: List[u8]) -> Result[T, serialization.Error] { from_bytes_with(src, limits()) }
 
 /// The value of type T in the JSON text `s` (`from_bytes(s.bytes())`).
-pub fn from_string[T: serialization.Deserialize](s: String) -> Result[T, serialization.Error] { from_bytes(s.bytes()) }
+fn from_string[T: serialization.Deserialize](s: String) -> Result[T, serialization.Error] { from_bytes(s.bytes()) }
 
-pub fn from_bytes_with[T: serialization.Deserialize](src: List[u8], lim: Limits) -> Result[T, serialization.Error] {
+fn from_bytes_with[T: serialization.Deserialize](src: List[u8], lim: Limits) -> Result[T, serialization.Error] {
     let d = match parse_with(src, lim) {
         Ok(x) => x
         Err(e) => { return Err(serialization.error_at(List.new(), error_text(e))) }
