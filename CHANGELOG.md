@@ -3,6 +3,10 @@
 eider-json's versions (semver). Before 1.0 the MAJOR.MINOR is the Eider toolchain's it goes
 with (`eider` in eider.toml), the PATCH its own.
 
+## 0.13.0
+
+For Eider 0.13: the version and the `eider` series move to 0.13 with the toolchain; no source changes.
+
 ## 0.12.1
 
 - **Faster parsing and writing** (#3): long runs of plain text are copied in one step, `field` compares its key without
