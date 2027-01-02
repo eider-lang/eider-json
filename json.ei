@@ -38,7 +38,6 @@
 //! the field is an Option or `default`, numbers must fit the field's type, and every error
 //! names its place (`lines[2].qty: ...`).
 
-import core.sys
 import std.bytes
 import std.encoding
 import std.serialization
@@ -258,9 +257,9 @@ fn parse(src: List[u8]) -> Result[Doc, Error] { parse_with(src, lenient()) }
 /// Parse one JSON text within `lim`.
 fn parse_with(src: List[u8], lim: Limits) -> Result[Doc, Error] {
     if src.len() as u64 > lim.max_bytes {
-        let mut m = sys.lit("the input is larger than ")
+        let mut m = "the input is larger than ".bytes()
         bytes.append(inout m, bytes.from_u64(lim.max_bytes))
-        bytes.append(inout m, sys.lit(" bytes"))
+        bytes.append(inout m, " bytes".bytes())
         return Err(Error(m, 0, 1, 1))
     }
     let mut p = P(src, 0, 0, new_doc(), List.new(), lim, List.new())
@@ -271,7 +270,7 @@ fn parse_with(src: List[u8], lim: Limits) -> Result[Doc, Error] {
         None => { return Err(error_at(p.src, p.i, p.err)) }
     }
     ws(inout p)
-    if p.i < p.src.len() { return Err(error_at(p.src, p.i, sys.lit("unexpected text after the value"))) }
+    if p.i < p.src.len() { return Err(error_at(p.src, p.i, "unexpected text after the value".bytes())) }
     let mut d = p.doc.copy()
     d.root = root
     Ok(d)
@@ -298,11 +297,11 @@ private fn error_at(src: List[u8], at: usize, msg: List[u8]) -> Error {
 /// "msg at line L, column C (byte N)"
 fn error_text(e: Error) -> List[u8] {
     let mut m = e.msg.copy()
-    bytes.append(inout m, sys.lit(" at line "))
+    bytes.append(inout m, " at line ".bytes())
     bytes.append(inout m, bytes.from_u64(e.line as u64))
-    bytes.append(inout m, sys.lit(", column "))
+    bytes.append(inout m, ", column ".bytes())
     bytes.append(inout m, bytes.from_u64(e.col as u64))
-    bytes.append(inout m, sys.lit(" (byte "))
+    bytes.append(inout m, " (byte ".bytes())
     bytes.append(inout m, bytes.from_u64(e.offset))
     m.push(41)
     m
@@ -314,7 +313,7 @@ private fn peek(p: P) -> u8 {
 }
 
 private fn fail(inout p: P, m: str) -> Option[u32] {
-    p.err = sys.lit(m)
+    p.err = m.bytes()
     None
 }
 
@@ -348,7 +347,7 @@ private fn value(inout p: P) -> Option[u32] {
 }
 
 private fn word(inout p: P, w: str, k: u32, a: u32) -> Option[u32] {
-    let t = sys.lit(w)
+    let t = w.bytes()
     for x in t {
         if peek(p) != x {
             return fail(inout p, "invalid literal (expected true, false or null)")
@@ -585,7 +584,7 @@ private fn str_lit(inout p: P) -> Option[List[u8]] {
     p.i = first
     while true {
         if p.i >= p.src.len() {
-            p.err = sys.lit("unterminated string")
+            p.err = "unterminated string".bytes()
             return None
         }
         let c = p.src[p.i]
@@ -594,13 +593,13 @@ private fn str_lit(inout p: P) -> Option[List[u8]] {
             break
         }
         if c < 32 {
-            p.err = sys.lit("control character in a string (must be escaped)")
+            p.err = "control character in a string (must be escaped)".bytes()
             return None
         }
         if c == 92 {
             p.i += 1
             if p.i >= p.src.len() {
-                p.err = sys.lit("unterminated string")
+                p.err = "unterminated string".bytes()
                 return None
             }
             let e = p.src[p.i]
@@ -622,12 +621,12 @@ private fn str_lit(inout p: P) -> Option[List[u8]] {
                 let u = hex4(inout p)
                 if u < 0 {
                     p.i = at
-                    p.err = sys.lit("invalid \\u escape (expected four hex digits)")
+                    p.err = "invalid \\u escape (expected four hex digits)".bytes()
                     return None
                 }
                 if u >= 56320 && u <= 57343 {
                     p.i = at
-                    p.err = sys.lit("unpaired low surrogate in a \\u escape")
+                    p.err = "unpaired low surrogate in a \\u escape".bytes()
                     return None
                 }
                 if u >= 55296 && u <= 56319 {
@@ -636,14 +635,14 @@ private fn str_lit(inout p: P) -> Option[List[u8]] {
                         let lo = hex4(inout p)
                         if lo < 56320 || lo > 57343 {
                             p.i = at
-                            p.err = sys.lit("high surrogate not followed by a low surrogate")
+                            p.err = "high surrogate not followed by a low surrogate".bytes()
                             return None
                         }
                         let cp = 65536 + ((u - 55296) as u32) * 1024 + ((lo - 56320) as u32)
                         put_utf8(inout out, cp)
                     } else {
                         p.i = at
-                        p.err = sys.lit("high surrogate not followed by a low surrogate")
+                        p.err = "high surrogate not followed by a low surrogate".bytes()
                         return None
                     }
                 } else {
@@ -651,7 +650,7 @@ private fn str_lit(inout p: P) -> Option[List[u8]] {
                 }
             } else {
                 p.i -= 2
-                p.err = sys.lit("invalid escape in a string")
+                p.err = "invalid escape in a string".bytes()
                 return None
             }
         } else if c < 128 {
@@ -661,7 +660,7 @@ private fn str_lit(inout p: P) -> Option[List[u8]] {
         } else {
             let n = utf8_len(p.src, p.i)
             if n == 0 {
-                p.err = sys.lit("invalid UTF-8 in a string")
+                p.err = "invalid UTF-8 in a string".bytes()
                 return None
             }
             for k in 0..n { out.push(p.src[p.i + (k as usize)]) }
@@ -669,7 +668,7 @@ private fn str_lit(inout p: P) -> Option[List[u8]] {
         }
     }
     if out.len() as u64 > p.lim.max_string {
-        p.err = sys.lit("a string longer than the limit")
+        p.err = "a string longer than the limit".bytes()
         return None
     }
     Some(out)
@@ -815,12 +814,12 @@ fn write(d: Doc, id: u32) -> List[u8] {
 fn write_into(inout out: List[u8], d: Doc, id: u32) {
     let k = kind(d, id)
     if k == NULL || k == 0 {
-        bytes.append(inout out, sys.lit("null"))
+        bytes.append(inout out, "null".bytes())
         return
     }
     let n = d.nodes[id as usize]
     if k == BOOL {
-        let w = if n.a == 1 { sys.lit("true") } else { sys.lit("false") }
+        let w = if n.a == 1 { "true".bytes() } else { "false".bytes() }
         bytes.append(inout out, w)
     } else if k == NUMBER {
         bytes.append(inout out, d.strs[n.a as usize])
@@ -866,12 +865,12 @@ impl Writer {
 
     fn null_value(inout self) {
         self.sep()
-        bytes.append(inout self.out, sys.lit("null"))
+        bytes.append(inout self.out, "null".bytes())
     }
 
     fn bool(inout self, b: bool) {
         self.sep()
-        if b { bytes.append(inout self.out, sys.lit("true")) } else { bytes.append(inout self.out, sys.lit("false")) }
+        if b { bytes.append(inout self.out, "true".bytes()) } else { bytes.append(inout self.out, "false".bytes()) }
     }
 
     fn int(inout self, v: i64) {
